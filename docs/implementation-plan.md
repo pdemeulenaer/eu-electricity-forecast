@@ -28,9 +28,9 @@ and controlled retraining. Detailed layer responsibilities are in the
 | 3 | Shared client, backfill, polling, immutable files | Implemented and run in Databricks |
 | 4 | Bronze ingestion and Silver normalization | Running in the project catalog |
 | 5 | Gold historical features and labels | Feature set 2.0.0 rebuilt and checked in Databricks |
-| 6 | Baselines, global model, MLflow experiment | Prior rolling run predates the 168-hour baseline; redeploy and rerun to evaluate it |
-| 7 | Environment isolation and CI/CD | Targets configured locally; identities, grants, and CI/CD deployment pending |
-| 8 | Deployable candidate, registry, and promotion | Planned; rolling evaluation logs no deployable model |
+| 6 | Baselines, global model, MLflow experiment | Rolling evaluation with 168-hour baseline completed |
+| 7 | Environment isolation and CI/CD | Separate catalogs and identities deployed; CI/CD and isolation checks pending |
+| 8 | Deployable candidate, registry, and promotion | QA candidate registered and evaluated; promotion pending |
 | 9 | Future features, inference, and delayed-label evaluation | Planned |
 | 10 | Data quality, drift, and performance monitoring | Planned |
 | 11 | Controlled retraining and rollback | Planned |
@@ -86,9 +86,7 @@ four zones, Sequence 1 (SDAC) for DE_LU, one global LightGBM model, and a
 calendar-and-zone seasonal baseline. It used shared chronological splits and
 feature set 2.0.0; results are in the [training reference](reference/training.md).
 The manual training job runs fixed-parameter weekly rolling backtests across
-the available history. The first workspace run completed before the 168-hour
-naive benchmark was added. Next, redeploy and rerun, then compare results by fold
-and zone. Add relative MAE against that weekly benchmark as a planned metric,
+the available history, including the 168-hour naive benchmark. Add relative MAE against that weekly benchmark as a planned metric,
 computed on the same rows where its lag is available. Keep the model as an
 experiment; the training job does not register it.
 Later CI/CD can register a challenger and promote it only after evaluation against

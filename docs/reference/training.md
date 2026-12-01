@@ -114,10 +114,25 @@ other forecast inputs matched to the version available at each issue time.
 ## Next: a deployable model
 
 Rolling evaluation measures a refitting policy and currently logs no deployable
-model. A separate candidate fit, Unity Catalog registration, and Champion
-promotion gate are planned. See the [end-to-end MLOps flow](../architecture/mlops.md);
+model. The QA candidate job separately fits and registers a model. Its first
+run passed the weekly baseline; Champion comparison and promotion remain untested. See the [end-to-end MLOps flow](../architecture/mlops.md);
 daily inference and monitoring will consume the approved model version.
 
 Planned: log the package version, Git commit, and build identity for every
 training run, and attach them to registered model versions. See the
 [code version and model lineage plan](../environment-release-plan.md#code-version-and-model-lineage).
+
+## QA candidate: first run
+
+On 20 November 2026, the QA job read production data and evaluated 13–19 November
+2026 (UTC). QA model version 2 passed against the 168-hour baseline; no Champion
+existed. Overall MAE on the same 2,591 comparable rows was 60.3 €/MWh for the
+candidate and 132.2 €/MWh for the baseline. Coverage by zone was DE_LU 98.5%,
+FR 91.8%, LT 96.1%, and NL 99.1%. QA version 1 was created by a failed attempt
+with incomplete metadata. Neither version was promoted.
+
+The job uses the most recent seven complete UTC days. It records missing intervals
+and applies the 90% coverage threshold in each zone. It trains on earlier labels
+before the earliest issue time in that week. The existing historical lag revision
+assumption applies; the selected week is not guaranteed to be untouched for
+model tuning.

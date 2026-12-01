@@ -29,9 +29,9 @@ what runs today and what remains planned.
 | Poller, backfill, immutable landing | Implemented and run in Databricks |
 | Scheduled poll, Bronze, Silver | Running in the project catalog |
 | Gold features and labels | Running; feature set 2.0.0 includes historical price lags |
-| Global model training | Prior rolling run predates the 168-hour baseline; redeploy and rerun to evaluate it |
-| Model registration and promotion | Planned |
-| CI/CD and environment isolation | Planned; current dev/prod targets share the project catalog |
+| Global model training | Rolling evaluation completed with the 168-hour baseline |
+| Candidate and model promotion | QA candidate registered and evaluated; promotion pending |
+| CI/CD and environment isolation | Separate catalogs deployed; CI/CD release automation and isolation tests pending |
 | Inference, monitoring, retraining | Planned |
 
 The MVP predicts next-day auction prices before publication. Historical replay will

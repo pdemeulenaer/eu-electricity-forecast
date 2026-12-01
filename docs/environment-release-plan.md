@@ -4,13 +4,9 @@ This plan covers catalog isolation, code delivery, and model registration. All
 items below are **planned** unless marked otherwise. Dev deployments remain manual;
 QA and production deliveries are planned to be automated.
 
-Local groundwork: a GitHub Actions CI workflow runs unit checks and CodeQL;
-separate dev, QA, and prod bundle targets validate; Silver, Gold, and training
-check input catalog choices; and training runs log available code provenance tags.
-The jobs have not been run with these changes. QA and prod deployments define a
-serverless catalog-creation job using default storage, followed by bundle-managed
-schemas and the landing volume. Catalog permissions, service identities, release
-automomation, candidate registration, and promotion remain unimplemented.
+Dev, QA and prod catalogs and jobs are deployed. QA has read production Gold
+data and registered a candidate. GitHub release automation and production
+promotion remain planned; full environment isolation checks are pending.
 
 ## 1. Environments and data access
 
@@ -101,18 +97,24 @@ owned by the bundle. See [Databricks default storage](https://docs.databricks.co
 
 ~~~mermaid
 flowchart TB
-    subgraph A["Feature work"]
+    subgraph FEATURE["Feature work"]
         direction LR
-        F[Feature branch] -->|PR| C[CI] --> D[develop]
+        DEVELOP1["develop · long-lived"] -->|branch| BRANCH["feature branch · short-lived"]
+        BRANCH -->|PR to develop| CI["CI + code review"]
+        CI -->|merge| DEVELOP2[develop]
     end
-    subgraph B["Release"]
+    subgraph RELEASE["Release"]
         direction LR
-        R[develop → main PR] --> Q[CI + QA deploy + jobs]
-        Q --> S[Review results] --> M[Merge to main]
-        M --> P[Prod deploy + version tag]
+        PR["PR: develop → main"] --> QA["CI + deploy and test in QA"]
+        QA --> REVIEW["Stakeholder review"]
+        REVIEW -->|approve and merge| MAIN["main · long-lived"]
+        MAIN --> PROD["Deploy prod + version tag"]
     end
-    D --> R
+    DEVELOP2 --> PR
 ~~~
+
+Developers can deploy to dev manually. QA and prod delivery in this diagram is
+planned; current GitHub Actions provide CI checks only.
 
 1. Create `develop` from the agreed `main` commit and protect both branches.
    Feature branches merge into `develop` through reviewed pull requests with
@@ -165,31 +167,36 @@ Set retention and cleanup rules for test data.
 
 A release PR typically trains a new candidate in QA. Training records an MLflow
 experiment and saves the model; registration adds a version to the QA model object.
-The current rolling job does not yet save a deployable model. Add a candidate fit
-that records data versions, code revision, feature version, parameters, metrics,
-dependencies, and an input/output signature.
+The rolling job evaluates a retraining policy. A separate QA candidate job is
+deployed: it trains and registers one model, then evaluates that saved
+version. Production promotion remains planned.
 
 ~~~mermaid
 flowchart TB
     subgraph QA["QA · release pull request"]
         direction LR
-        FIT[Train candidate] --> REG[Register QA version]
-        REG --> EVAL[Evaluate against<br/>benchmarks and Champion]
-        EVAL --> REVIEW[Stakeholder reviews PR]
+        FIT[Train challenger] --> REG[Register QA version]
+        REG --> EVAL[Compare on latest complete week]
+        EVAL --> GATE{Acceptance criteria met?}
+        GATE -->|No| KEEP[Keep current Champion]
+        GATE -->|Yes| REVIEW[Stakeholder reviews PR]
     end
     subgraph PROD["Production · after approval and merge"]
         direction LR
-        COPY[Copy approved QA version] --> CHECK[Validate copied model]
+        COPY[Copy approved QA model] --> CHECK[Validate copied model]
         CHECK --> ALIAS[Assign prod alias]
     end
     REVIEW -->|Approved and merged| COPY
 ~~~
 
+The same trained model is evaluated and promoted. Failed checks or a rejected PR
+leave the current Champion in place. This release flow is planned.
+
 Use these Unity Catalog model objects:
 
 | Environment | Registered model |
 | --- | --- |
-| Dev | `eu_electricity_forecast_dev.ml_models.day_ahead_price_model` |
+| Dev | `eu_electricity_forecast.ml_models.day_ahead_price_model` |
 | QA | `eu_electricity_forecast_qa.ml_models.day_ahead_price_model` |
 | Prod | `eu_electricity_forecast_prod.ml_models.day_ahead_price_model` |
 
@@ -203,7 +210,7 @@ Record both version IDs, source run, PR commit, evaluation, and approval.
 Compare the candidate, existing production Champion, and benchmarks on the
 same reserved rows, overall and by zone. Give QA only the necessary read access
 to the production model; use a separate promotion identity for prod model writes
-and alias updates. Agree minimum coverage and acceptance thresholds in advance.
+and alias updates. The minimum coverage is 90% in each zone.
 With no Champion, use the benchmarks and an initial acceptance gate. Reload and
 validate the artifact before promotion; do not refit it afterward. If the gate,
 review, deployment, or copy fails, keep the existing `@prod` alias unchanged.
@@ -212,6 +219,50 @@ promote an unreviewed model. [Databricks model lifecycle](https://docs.databrick
 
 A code deployment alone does not change the production model: the release must
 also successfully complete the approved model promotion step.
+
+### Acceptance criteria
+
+Compare mean absolute error (MAE) on the same untouched, held-out rows for the
+challenger, the price from 168 hours earlier, and the Champion when one exists.
+Report the number of rows and lag coverage overall and by zone. For example,
+if a baseline MAE is 50 €/MWh, a 5% margin allows up to 52.5 €/MWh.
+
+The agreed MAE margins are:
+
+- Overall challenger MAE is at most 5% above the weekly baseline and, if a
+  Champion exists, at most 5% above its MAE on the same rows.
+- At least 3 of the 4 zones meet those same comparisons. In the remaining zone,
+  cap the MAE increase at 10% to prevent a large regional regression.
+- Require at least 90% comparable quarter-hours in every zone. Inspect missing
+  intervals and performance for the week as well.
+
+The QA candidate job and registration have been verified; automatic promotion
+is still planned. It returns `pass`, `fail`, or `blocked`.
+Coverage below 90% in any zone blocks a decision. All comparisons use the same rows with a label, candidate prediction,
+weekly lag and, when applicable, Champion prediction. Report missing rows
+separately. Historical lags retain the documented correction assumption.
+
+The QA candidate job reads version-pinned Gold features and labels from prod by
+default, saves one model with preprocessing, and registers it in QA. It loads the
+production `@prod` Champion when one exists, scores both models on the same
+holdout, and logs the report and prediction rows to MLflow. Missing expected
+quarter-hours count against coverage. It does not promote the model.
+
+Each run uses the last seven complete UTC days as the validation week. The
+challenger trains on all earlier labelled data before the earliest validation
+forecast issue time. The Champion must have a `training_cutoff_utc` version
+tag no later than that time, or the job stops. The report lists missing
+intervals and coverage by zone. The 90% check applies to evaluation, not the
+training set.
+
+The job does not establish that the selected week was never inspected or used
+for tuning. The historical lag correction assumption still applies. It fails if
+the acceptance gate returns `fail` or `blocked`; promotion remains separate.
+
+A QA run on 20 November 2026 successfully read prod Gold data, registered
+QA model version 2, and passed the gate against the weekly baseline. No prod
+Champion existed, so comparing against a Champion remains untested. Model promotion and GitHub release automation remain
+planned.
 
 ### Code version and model lineage
 

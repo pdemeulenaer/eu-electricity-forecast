@@ -22,7 +22,7 @@ jobs:
       - name: Lint Python for errors
         run: uv run ruff check --select E9,F63,F7,F82 src/eu_electricity_forecast tests
       - name: Unit tests
-        run: uv run pytest -q tests/test_training.py tests/test_entsoe_client.py tests/test_entsoe_ingestion_unit.py tests/test_silver.py tests/test_provenance.py tests/test_catalog_policy.py tests/test_provision_catalog.py
+        run: uv run pytest -q tests/test_training.py tests/test_acceptance.py tests/test_qa_candidate.py tests/test_entsoe_client.py tests/test_entsoe_ingestion_unit.py tests/test_silver.py tests/test_provenance.py tests/test_catalog_policy.py tests/test_provision_catalog.py
       - name: Build documentation
         run: make docs-build
       - name: Build wheel

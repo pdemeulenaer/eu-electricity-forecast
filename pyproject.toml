@@ -41,6 +41,7 @@ entsoe-autoload = "eu_electricity_forecast.bronze:main"
 entsoe-silver = "eu_electricity_forecast.silver:main"
 entsoe-gold-features = "eu_electricity_forecast.gold:main"
 entsoe-train = "eu_electricity_forecast.training:main"
+entsoe-qa-candidate = "eu_electricity_forecast.qa_candidate:main"
 
 [build-system]
 requires = ["hatchling"]

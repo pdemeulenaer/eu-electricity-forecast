@@ -49,8 +49,7 @@ flowchart TB
 
 The data job already builds historical Gold features and labels. The rolling
 training job records experiments; it does **not** register a model or forecast
-future days. The 168-hour benchmark is implemented locally and awaits a new
-workspace run. See the [training reference](../reference/training.md).
+future days. The 168-hour benchmark has been evaluated in a workspace run. See the [training reference](../reference/training.md).
 
 **Tracking records an experiment. Registration gives a saved model a version.
 Promotion chooses which version inference uses.** A registered candidate is a
@@ -59,9 +58,9 @@ Challenger; the approved production version is the Champion, selected by the
 rather than the old Staging/Production registry stages.
 [Databricks model lifecycle](https://docs.databricks.com/aws/en/machine-learning/manage-model-lifecycle/)
 
-The rolling job saves metrics and prediction files, not a deployable model. Add
-a candidate fit that packages preprocessing, zone categories, feature columns,
-dependencies, and an input/output signature. Evaluate that exact artifact against
+The rolling job saves metrics and prediction files, not a deployable model. The
+separate QA candidate job packages preprocessing and has registered and evaluated
+a model in the workspace. Evaluate that exact artifact against
 both benchmarks and the existing Champion, if any, on the same reserved period.
 Promotion keeps the evaluated artifact; it must not silently refit it.
 
@@ -93,8 +92,8 @@ flowchart TB
 Dev and QA jobs can read their own data or selected production data; they always
 write to their own catalog. Production jobs read and write production. Unity
 Catalog permissions must enforce these rules, not just bundle configuration.
-Separate catalog names for dev, QA, and prod are configured locally; QA and prod
-have not been deployed, and service identities and grants remain to be set up.
+Dev, QA, and prod use separate deployed catalogs. QA can read production Gold
+features and labels; full isolation checks remain pending.
 See the [environment and release plan](../environment-release-plan.md) for the
 proposed names, tests, approvals, and model registry flow.
 

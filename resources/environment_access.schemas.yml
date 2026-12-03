@@ -30,6 +30,8 @@ targets:
               privileges: [USE_SCHEMA, CREATE_TABLE, SELECT, MODIFY]
         ml_models:
           grants:
+            - principal: ${var.prod_principal}
+              privileges: [USE_SCHEMA, EXECUTE]
             - principal: ${var.dev_user}
               privileges: [USE_SCHEMA, EXECUTE]
             - principal: ${var.qa_principal}

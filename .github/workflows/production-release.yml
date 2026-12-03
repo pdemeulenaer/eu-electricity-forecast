@@ -1,0 +1,86 @@
+name: Production release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: write
+  actions: read
+  pull-requests: read
+  id-token: write
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: prod
+    timeout-minutes: 60
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      MERGED_AT: ${{ github.event.pull_request.merged_at }}
+      GH_TOKEN: ${{ github.token }}
+      QA_MODEL: eu_electricity_forecast_qa.ml_models.day_ahead_price_model
+      PROD_MODEL: eu_electricity_forecast_prod.ml_models.day_ahead_price_model
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+      - uses: databricks/setup-cli@main
+      - name: Verify the reviewed code
+        run: |
+          git fetch origin "$PR_HEAD_SHA"
+          test "$(git rev-parse "$PR_HEAD_SHA^{tree}")" = "$(git rev-parse "$MERGE_SHA^{tree}")"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$MERGE_SHA"
+      - name: Download the successful QA result for this PR
+        run: |
+          qa_run_json=$(gh api "/repos/$GITHUB_REPOSITORY/actions/workflows/qa-release.yml/runs?event=pull_request&per_page=100" | jq -c --arg sha "$PR_HEAD_SHA" --arg merged "$MERGED_AT" '[.workflow_runs[] | select(.head_sha == $sha and .created_at <= $merged)] | first')
+          test "$(echo "$qa_run_json" | jq -r .conclusion)" = "success"
+          test "$(echo "$qa_run_json" | jq -r .updated_at)" \< "$MERGED_AT" || test "$(echo "$qa_run_json" | jq -r .updated_at)" = "$MERGED_AT"
+          qa_run=$(echo "$qa_run_json" | jq -r .id)
+          test -n "$qa_run" && test "$qa_run" != "null"
+          gh run download "$qa_run" --name "qa-release-$PR_HEAD_SHA" --dir release-artifact
+          jq -e --arg run "$qa_run" --arg pr "$PR_NUMBER" --arg sha "$PR_HEAD_SHA" '.release_id == $run and .pr_number == $pr and .commit == $sha and .status == "pass"' release-artifact/release-evidence.json > /dev/null
+          mkdir -p dist
+          cp release-artifact/dist/*.whl dist/
+          wheel_sha=$(sha256sum dist/*.whl | cut -d ' ' -f1)
+          test "$wheel_sha" = "$(jq -r .wheel_sha256 release-artifact/release-evidence.json)"
+          echo "BUNDLE_PREBUILT_SHA256=$wheel_sha" >> "$GITHUB_ENV"
+      - name: Check release version and candidate
+        run: |
+          uv sync --locked --group dev
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          echo "RELEASE_TAG=v$version" >> "$GITHUB_ENV"
+          existing=$(git ls-remote origin "refs/tags/v$version" | cut -f1)
+          test -z "$existing" || test "$existing" = "$MERGE_SHA"
+          uv run python -m eu_electricity_forecast.release --evidence release-artifact/release-evidence.json --qa-model "$QA_MODEL" --prod-model "$PROD_MODEL" --commit "$PR_HEAD_SHA" --wheel-sha256 "$BUNDLE_PREBUILT_SHA256" --verify-only
+      - name: Deploy reviewed code to production
+        run: |
+          databricks bundle validate --strict -t prod
+          databricks bundle plan -t prod -o json > bundle-plan.json
+          python scripts/check_bundle_plan.py bundle-plan.json
+          databricks bundle deploy -t prod
+      - name: Copy approved candidate and update Champion
+        run: |
+          uv run python -m eu_electricity_forecast.release --evidence release-artifact/release-evidence.json --qa-model "$QA_MODEL" --prod-model "$PROD_MODEL" --commit "$PR_HEAD_SHA" --wheel-sha256 "$BUNDLE_PREBUILT_SHA256"
+      - name: Tag released commit
+        run: |
+          existing=$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1)
+          if [ -z "$existing" ]; then
+            git tag "$RELEASE_TAG" "$MERGE_SHA"
+            git push origin "refs/tags/$RELEASE_TAG"
+          else
+            test "$existing" = "$MERGE_SHA"
+          fi

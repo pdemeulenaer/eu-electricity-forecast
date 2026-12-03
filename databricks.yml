@@ -11,7 +11,7 @@ include:
 artifacts:
   python_artifact:
     type: whl
-    build: uv build --wheel
+    build: python scripts/build_artifact.py
 
 # Variable declarations. These variables are assigned per target below.
 variables:

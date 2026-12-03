@@ -1,0 +1,41 @@
+name: Roll back production model
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_version:
+        description: Production model version to restore
+        required: true
+        type: string
+      expected_current:
+        description: Current production model version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: prod
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      TARGET_VERSION: ${{ inputs.target_version }}
+      EXPECTED_CURRENT: ${{ inputs.expected_current }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: databricks/setup-cli@main
+      - name: Validate and restore model
+        run: |
+          uv sync --locked --group dev
+          uv run python -m eu_electricity_forecast.rollback --model eu_electricity_forecast_prod.ml_models.day_ahead_price_model --version "$TARGET_VERSION" --expected-current "$EXPECTED_CURRENT"

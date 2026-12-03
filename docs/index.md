@@ -23,6 +23,8 @@ what runs today and what remains planned.
 
 ## Status
 
+For the latest decisions and next actions, see the [current handover](operations/handover.md).
+
 | Work | Status |
 | --- | --- |
 | Coverage survey for DE_LU, FR, NL, LT | Completed; target auction and publication delays need follow-up |
@@ -30,8 +32,8 @@ what runs today and what remains planned.
 | Scheduled poll, Bronze, Silver | Running in the project catalog |
 | Gold features and labels | Running; feature set 2.0.0 includes historical price lags |
 | Global model training | Rolling evaluation completed with the 168-hour baseline |
-| Candidate and model promotion | QA candidate registered and evaluated; promotion pending |
-| CI/CD and environment isolation | Separate catalogs deployed; CI/CD release automation and isolation tests pending |
+| Candidate and model promotion | QA candidate registered; promotion workflow implemented locally, verification pending |
+| CI/CD and environment isolation | Separate catalogs deployed; release workflows need setup and verification |
 | Inference, monitoring, retraining | Planned |
 
 The MVP predicts next-day auction prices before publication. Historical replay will

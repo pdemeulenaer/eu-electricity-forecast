@@ -1,0 +1,67 @@
+name: QA release candidate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: qa-release
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: github.event.pull_request.head.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 90
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: astral-sh/setup-uv@v6
+      - uses: databricks/setup-cli@main
+      - name: Install dependencies and build release wheel
+        run: |
+          uv sync --locked --group dev --group docs
+          uv run ruff check --select E9,F63,F7,F82 src/eu_electricity_forecast tests
+          uv run pytest -q tests/test_training.py tests/test_acceptance.py tests/test_qa_candidate.py tests/test_release.py tests/test_release_artifacts.py tests/test_entsoe_client.py tests/test_entsoe_ingestion_unit.py tests/test_silver.py tests/test_provenance.py tests/test_catalog_policy.py tests/test_provision_catalog.py
+          make docs-build
+          uv build --wheel
+          echo "BUNDLE_PREBUILT_SHA256=$(sha256sum dist/*.whl | cut -d ' ' -f1)" >> "$GITHUB_ENV"
+      - name: Validate and deploy QA bundle
+        run: |
+          databricks bundle validate --strict -t qa
+          databricks bundle plan -t qa -o json > bundle-plan.json
+          python scripts/check_bundle_plan.py bundle-plan.json
+          databricks bundle deploy -t qa
+      - name: Train and evaluate the candidate
+        run: |
+          databricks bundle run qa_candidate -t qa --no-wait --params "release_id=$GITHUB_RUN_ID,release_commit=$PR_HEAD_SHA,wheel_sha256=$BUNDLE_PREBUILT_SHA256" > qa-launch.txt
+          run_id=$(python -c 'import re; from pathlib import Path; s=Path("qa-launch.txt").read_text(); m=re.search(r"/runs/(\d+)",s); assert m,s; print(m.group(1))')
+          uv run python scripts/collect_qa.py "$run_id"
+      - name: Publish results to the pull request
+        if: always()
+        run: |
+          if [ -f qa-summary.md ]; then gh pr comment "$PR_NUMBER" --body-file qa-summary.md; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-release-${{ github.event.pull_request.head.sha }}
+          path: |
+            dist/*.whl
+            release-evidence.json
+            qa-summary.md
+          if-no-files-found: error
+          retention-days: 90

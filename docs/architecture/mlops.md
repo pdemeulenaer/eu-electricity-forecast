@@ -64,12 +64,11 @@ a model in the workspace. Evaluate that exact artifact against
 both benchmarks and the existing Champion, if any, on the same reserved period.
 Promotion keeps the evaluated artifact; it must not silently refit it.
 
-## Code delivery and environments — planned
+## Code delivery and environments
 
-Feature changes pass CI before merging into `develop`. A pull request from
-`develop` to `main` deploys and tests the proposed release in QA. Stakeholder
-approval allows the pull request to merge; the resulting `main` commit is then
-released to production. Dev deployments remain manual.
+The release workflows are implemented locally and require setup and an end-to-end test. Feature changes pass CI before merging into `develop`. A pull request from
+`develop` to `main` deploys and tests the proposed release in QA. After merge, the production environment waits for the owner’s approval before
+releasing the resulting `main` commit. Dev deployments remain manual.
 
 ~~~mermaid
 flowchart TB
@@ -81,9 +80,10 @@ flowchart TB
     subgraph RELEASE["Release"]
         direction LR
         PR[develop → main pull request] --> QA[Deploy and test in QA]
-        QA --> REVIEW[Stakeholder review]
-        REVIEW -->|Approve and merge| MAIN[main]
-        MAIN --> PROD[Deploy production<br/>and create version tag]
+        QA --> REVIEW[Review results and merge]
+        REVIEW --> MAIN[main]
+        MAIN --> APPROVE[Approve production]
+        APPROVE --> PROD[Deploy production<br/>and create version tag]
     end
     DEVELOP --> PR
     classDef default fill:#eff6ff,stroke:#2563eb,color:#1e3a8a,stroke-width:2px,stroke-dasharray:6 4;

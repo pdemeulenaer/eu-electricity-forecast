@@ -98,7 +98,7 @@ training-view objects use their matching schemas.
 
 The hourly ingestion job rebuilds Gold features after Silver normalization.
 The local bundle now defines separate QA and prod catalogs and an `ml_models`
-schema; their deployment and registered models are [planned](mlops.md#code-delivery-and-environments-planned);
+schema; their deployment and registered models are [planned](mlops.md#code-delivery-and-environments);
 the four-schema structure stays the same.
 
 See Databricks guidance on [medallion architecture](https://docs.databricks.com/gcp/en/lakehouse/medallion),

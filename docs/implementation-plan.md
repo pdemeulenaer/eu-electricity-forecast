@@ -101,9 +101,9 @@ monitoring and Champion/Challenger CI/CD promotion gates are implemented.
 The detailed [environment and release plan](environment-release-plan.md) covers
 steps 7 and 8, including catalog access, CI checks, QA approval, and model promotion.
 
-These steps are planned. Keep production schedules disabled until environment
-isolation and the required checks are in place. Each delivery should work manually
-in dev before its production automation is enabled.
+Production ingestion is scheduled. The remaining releases and isolation checks
+are in progress; see the [current handover](operations/handover.md). Test each
+new delivery before enabling it in production.
 
 | Step | Deliver | Completion check |
 | --- | --- | --- |

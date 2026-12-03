@@ -13,6 +13,12 @@ targets:
               default: ${var.production_catalog}
             - name: series_by_zone_json
               default: '{"DE_LU":"0552b247ac01a0458770800a3c6d0a59702f214490b578ecc6986eb67cf4a384","FR":"c351e0a80cd1d1d55299b92f352817ee2d252c87c105c062ba1004ddf6e907c3","NL":"fbd77da8617ad7f08c7ea76fe11924bb7696955147d21d13e3ba835d3573951c","LT":"0542226aa187758e65faba69bb8ec938b28956f5507c6c85cac53f911a2dfdae"}'
+            - name: release_id
+              default: ""
+            - name: release_commit
+              default: ""
+            - name: wheel_sha256
+              default: ""
           tasks:
             - task_key: train_evaluate
               max_retries: 0
@@ -21,6 +27,12 @@ targets:
                 package_name: eu_electricity_forecast
                 entry_point: entsoe-qa-candidate
                 parameters:
+                  - --release-id
+                  - "{{job.parameters.release_id}}"
+                  - --release-commit
+                  - "{{job.parameters.release_commit}}"
+                  - --wheel-sha256
+                  - "{{job.parameters.wheel_sha256}}"
                   - --input-catalog
                   - "{{job.parameters.input_catalog}}"
                   - --output-catalog

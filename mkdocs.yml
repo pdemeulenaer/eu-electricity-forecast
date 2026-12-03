@@ -73,6 +73,7 @@ nav:
       - operations/index.md
       - Implementation plan: implementation-plan.md
       - Environments and releases: environment-release-plan.md
+      - Current handover: operations/handover.md
   - Code reference:
       - reference/index.md
       - API client: reference/entsoe.md

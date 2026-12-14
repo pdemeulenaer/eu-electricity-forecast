@@ -3,6 +3,7 @@ name: Publish documentation
 on:
   push:
     branches:
+      - main
       - feature/install-qa-prod-deployment
     paths:
       - "docs/**"

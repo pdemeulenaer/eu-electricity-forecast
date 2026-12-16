@@ -32,7 +32,7 @@ For the latest decisions and next actions, see the [current handover](operations
 | Scheduled poll, Bronze, Silver | Running in the project catalog |
 | Gold features and labels | Running; feature set 2.0.0 includes historical price lags |
 | Global model training | Rolling evaluation completed with the 168-hour baseline |
-| Candidate and model promotion | QA candidate registered; promotion workflow implemented locally, verification pending |
+| Candidate and model promotion | Manual QA candidate passed; release workflow needs end-to-end verification |
 | CI/CD and environment isolation | Separate catalogs deployed; release workflows need setup and verification |
 | Inference, monitoring, retraining | Planned |
 

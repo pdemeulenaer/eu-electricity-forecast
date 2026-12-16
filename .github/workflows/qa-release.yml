@@ -47,6 +47,11 @@ jobs:
           databricks bundle plan -t qa -o json > bundle-plan.json
           python scripts/check_bundle_plan.py bundle-plan.json
           databricks bundle deploy -t qa
+      - name: Test isolation and data pipeline in QA
+        env:
+          DATABRICKS_SERVERLESS_COMPUTE_ID: auto
+          RUN_QA_INTEGRATION: '1'
+        run: uv run pytest -q tests/integration/test_pipeline.py
       - name: Train and evaluate the candidate
         run: |
           databricks bundle run qa_candidate -t qa --no-wait --params "release_id=$GITHUB_RUN_ID,release_commit=$PR_HEAD_SHA,wheel_sha256=$BUNDLE_PREBUILT_SHA256" > qa-launch.txt

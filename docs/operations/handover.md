@@ -6,49 +6,81 @@ Check the repository and workspace before assuming a status is still current.
 
 ## Where things stand
 
-- Production ingestion is scheduled. The user ran the production historical
-  backfill and ingestion jobs after the QA coverage failure described below;
-  their completion and effect on coverage have not yet been verified.
-- QA reads production Gold data and writes its candidate to the QA catalog.
-  The QA job successfully registered model version 2 and passed the baseline
-  gate on 20 November. There was no production Champion at that time.
-- A later QA run registered version 3 but was **blocked**, not accepted: weekly
-  lag coverage was below 90% in every zone. Its validation week was
-  24 November–1 December 2026 UTC. On 27–28 November, many 168-hour lags
-  were missing. The run was cancelled after the first blocked attempt to stop
-  a retry. Version 3 must not be promoted.
-- The user ran backfill and ingestion in dev and then in prod. Backfill skips
-  completed request windows, so those runs do not by themselves prove the
-  missing data was recovered.
+- Production ingestion is scheduled. The user ran the production backfill and
+  ingestion jobs after the November QA coverage failure; their individual run
+  results and the effect on the November gaps have not been independently checked.
+- On 16 December 2026, manual QA run `1000593765515193` registered candidate
+  version 8 and **passed** against the weekly baseline. For 9–15 December UTC,
+  overall coverage was 99.0%; every zone exceeded 98%. Overall candidate MAE
+  was 95.0 €/MWh versus 137.7 €/MWh for the baseline. No Champion existed.
+- Version 8 is a manual candidate with an unknown commit and wheel checksum.
+  The release workflow must train a new candidate with complete provenance.
+  A prior candidate, version 3, was blocked by insufficient coverage.
+- On 16 December, the synthetic Landing-to-Gold and QA effective-permissions
+  integration checks passed in Databricks using the QA service principal. The
+  71 selected unit tests, documentation build and QA/prod bundle validation
+  also passed. The GitHub Actions integration path remains unverified.
+- The user added a required reviewer to GitHub's QA environment. Production
+  approval and branch protection were previously verified. The QA and prod
+  GitHub-to-Databricks federation policies remain to be configured and tested.
+- The local branch is `feature/install-qa-prod-deployment`; the two previously
+  outstanding documentation-publishing commits have been pulled. The latest
+  integration tests, CI changes and documentation edits are uncommitted.
+  Check `git status` before committing or synchronizing.
 
-## Next steps
+## Remaining steps
 
-1. Check that the production backfill and ingestion runs succeeded. Check the
-   weekly-lag coverage in production Gold for the affected dates.
-2. Run the QA candidate job once, then inspect its latest validation-week
-   coverage and acceptance report:
+### First production release
 
-   ```bash
-   databricks bundle run qa_candidate -t qa --profile qa
-   ```
+1. **Prepare the feature PR.** Review and commit the current changes on
+   `feature/install-qa-prod-deployment`, push the branch and open a PR to
+   `develop`. The docs workflow currently publishes from the feature branch,
+   `develop` and `main`; the feature branch is temporary.
+2. **Configure GitHub Actions authentication.** Use Databricks workload identity
+   federation: GitHub's `qa` environment assumes the QA service principal using
+   short-lived OIDC tokens. Create and test that policy first. Configure the
+   separate prod policy before the production release. The GitHub environment
+   variables already contain the host and client IDs; no OAuth secret is needed
+   in GitHub. See the [release setup](../environment-release-plan.md#enable-the-release-workflows).
+3. **Verify and merge into `develop`.** Approve the QA environment and confirm
+   the PR's CI and `qa-integration` checks pass on GitHub. After the integration
+   check is working, make it required under branch protection. Dev deployment
+   remains manual. Fork PRs do not get QA credentials and require a safe policy.
+4. **Open the `develop` → `main` release PR.** QA must build the release wheel,
+   train and register a new candidate, and report its validation results and
+   provenance. Check all four zones, coverage and the 168-hour baseline. If
+   there is a Champion by then, compare both models on the same rows.
+5. **Approve production after merge.** Review the QA results, merge the PR and
+   approve the GitHub production environment. The intended workflow deploys the
+   same checked wheel, copies the evaluated QA model into the prod registry,
+   validates it, assigns `@prod` and creates the version tag. If there is no
+   Champion, a baseline-passing candidate may become the first Champion.
+6. **Verify and exercise recovery.** Check the prod model alias, model lineage,
+   version tag and job status. Test rejected candidates, deployment failure,
+   repeated releases and rollback without replacing an approved Champion.
+   Restrict other writers while an alias change is in progress.
 
-   This trains and registers a new QA candidate. It does not promote a model.
-   If coverage remains below 90% in any zone, investigate missing source prices
-   and completed backfill windows before retrying. The validation week moves
-   with the run date, so it may differ from the earlier blocked week.
-3. Finish the GitHub Actions release setup and test a release end to end. The
-   workflows and promotion/rollback code are implemented **locally**, but have
-   not been tested end to end. Databricks workload identity federation policies
-   for GitHub's QA and prod environments are still needed. Secure QA access
-   against untrusted pull requests before enabling it. Follow the setup in the
-   [release plan](../environment-release-plan.md#enable-the-release-workflows).
-4. Review the uncommitted changes and use a feature branch for the PR to
-   `develop`. Both `develop` and `main` exist and are protected. The production
-   GitHub environment requires approval after merge; the PR author can provide
-   that environment approval. No production model has been promoted by this flow.
+### After the first release
 
-The repository had uncommitted release-flow changes on `main` at handover. Do not
-assume that code is deployed or discard those changes. Recheck `git status`.
+7. **Build inference.** Generate next-day features as known at issue time, score
+   the Champion for all four zones, and save forecasts with issue time and model
+   version. Test repeat runs and daylight-saving days. Check the MLflow warning
+   about missing values in integer model inputs using realistic inference data.
+8. **Evaluate and monitor.** Join forecasts to later prices; report coverage,
+   MAE and RMSE by zone and model against the weekly baseline. Add freshness,
+   missing-data and feature-drift checks and alerts.
+9. **Automate retraining.** Run candidates on a schedule or monitoring signal,
+   with a cooldown and a single active run. Apply the same evaluation and
+   approval gates; compare against the existing Champion.
+10. **Improve and operate.** Test hyperparameter tuning on earlier rolling
+    validation windows; add weather and other features only with trustworthy
+    availability times. Add historical correction requerying, replay, runbooks,
+    retention and cost controls. Investigate the November gaps separately if
+    historical completeness for those dates is needed.
+
+The [implementation plan](../implementation-plan.md) contains completion checks
+for each pipeline stage. Current evaluation coverage does not prove that the
+November gaps were repaired.
 
 ## Release decisions
 

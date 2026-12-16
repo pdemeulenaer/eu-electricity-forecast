@@ -155,10 +155,12 @@ The workflows are in `.github/workflows/qa-release.yml` and
 1. `develop` and `main` now require pull requests and CI; `main` also requires
    the QA check. Protect the release workflows from unreviewed changes.
 2. GitHub environments `qa` and `prod` and their workspace variables already
-   exist. The production environment requires approval by `pdemeulenaer` and
-   only accepts `main`. Configure Databricks workload identity federation for
-   each environment. The policies have not been created yet. Do not store
-   tokens in code.
+   exist. The user added a required reviewer to QA. The production environment
+   requires approval by `pdemeulenaer` and only accepts `main`. Configure
+   Databricks workload identity federation for each environment; the policies
+   have not been created or tested yet. Configure QA first for the feature PR,
+   and prod before the release PR. GitHub obtains short-lived OIDC credentials;
+   no service principal OAuth secret is needed in GitHub.
    [Databricks GitHub OIDC setup](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github)
 3. The prod principal has read-only access to QA `ml_models` and the existing QA
    experiment. Both were verified using the prod identity.
@@ -182,22 +184,36 @@ use the QA environment and its access to production data.
 Model alias updates have no atomic compare-and-set: serialize releases and restrict
 other identities from changing `@prod` during promotion. If tagging fails after
 promotion, rerun the production release for the same merged PR; inspect any
-partially created model version before retrying. QA version 2 from the manual run
-lacks the required release provenance, so a release PR must produce a new candidate.
+partially created model version before retrying. Manual QA version 8 lacks the
+required release provenance, so a release PR must produce a new candidate.
 
 ### CI and QA checks
 
 | Check | Runs | Examples |
 | --- | --- | --- |
-| Lint and formatting | Every PR | Ruff; fail on violations |
-| Security | Every PR | Dependency and secret scanning; code scanning where configured |
+| Lint | Every PR | Ruff checks selected Python errors |
+| Security | Every PR | CodeQL; dependency and secret scanning still need review |
 | Unit tests | Every PR | Parsing, revision handling, features, lag cutoffs, splits, metrics, DST |
-| Build and configuration | Every PR | Build wheel; strict docs build; validate dev, QA, and prod bundle targets |
-| Integration | Every PR | Small controlled data through landing → Bronze → Silver → Gold, idempotency, and permissions; no production writes |
+| Build | Every PR | Build wheel and strict docs build; QA/prod bundle validation runs in release workflows |
+| QA integration | Same-repository PR to `develop`; release PR to `main` | Synthetic landing → Bronze → Silver → Gold, revisions, quarantine, replay and QA effective production grants |
 | QA deployment and jobs | Release PR | Run bounded pipeline and training tests, verify four zones, logs, output locations, and acceptance metrics |
 
-Use deterministic fixtures for regular integration checks. Run Databricks
-integration tests in an isolated QA namespace with a service identity, bounded
+The integration test creates a uniquely named schema and volume in QA, uploads a
+small synthetic fixture and deletes the schema afterward. It checks Bronze replay,
+Silver revisions and quarantine, and Gold labels and weekly lags. It inspects
+QA effective grants without writing to prod. An interrupted run may require manual
+cleanup of a `ci_*` QA schema. The permission check does not establish access from
+workspace administrator roles or every possible group membership; review those
+separately.
+
+Feature PRs from this repository need approval for the QA environment before the
+integration job can run. Both integration checks passed when run manually as the
+QA service principal on 16 December 2026; the GitHub Actions path is unverified. Fork PRs skip the credentialed integration job; do not
+mark that skipped result as verified. Release PRs run the test in their QA job.
+Both require GitHub-to-Databricks federation, which remains to be configured.
+Make the `qa-integration` check required for same-repository feature PRs after
+federation is working, and choose a separate safe policy for fork contributions.
+Run Databricks integration tests in an isolated QA namespace with a service identity, bounded
 compute and test data. Make the required checks explicit; where credentials or
 compute are unavailable, report the check as blocked rather than passing it.
 Set retention and cleanup rules for test data.
@@ -298,9 +314,11 @@ The job does not establish that the selected week was never inspected or used
 for tuning. The historical lag correction assumption still applies. It fails if
 the acceptance gate returns `fail` or `blocked`; promotion remains separate.
 
-A QA run on 20 November 2026 successfully read prod Gold data, registered
-QA model version 2, and passed the gate against the weekly baseline. No prod
-Champion existed, so comparing against a Champion remains untested. Model promotion and GitHub release automation remain to be verified.
+A manual QA run on 16 December 2026 registered version 8 and passed against the
+weekly baseline for 9–15 December, with at least 98% coverage per zone. No prod
+Champion existed, so comparing against a Champion remains untested. Version 8
+has no release commit or wheel checksum; the release PR must create a new
+candidate. Model promotion and GitHub release automation remain to be verified.
 
 ### Code version and model lineage
 

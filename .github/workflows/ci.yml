@@ -33,6 +33,29 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
 
+  qa-integration:
+    # Forks do not get QA credentials. Never test untrusted fork code with prod access.
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_SERVERLESS_COMPUTE_ID: auto
+      RUN_QA_INTEGRATION: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Test isolation and data pipeline in QA
+        run: uv run pytest -q tests/integration/test_pipeline.py
+
   code-scanning:
     runs-on: ubuntu-latest
     permissions:

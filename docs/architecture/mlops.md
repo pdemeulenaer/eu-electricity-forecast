@@ -41,8 +41,8 @@ flowchart TB
     TRAIN -->|Approved model| SCORE
     SCORE -->|Saved forecasts and inputs| MONITOR
 
-    classDef current fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:2px;
-    classDef planned fill:#eff6ff,stroke:#2563eb,color:#1e3a8a,stroke-width:2px,stroke-dasharray:6 4;
+    classDef current stroke:#15803d,stroke-width:2px;
+    classDef planned stroke:#2563eb,stroke-width:2px,stroke-dasharray:6 4;
     class API,LAND,BRONZE,SILVER,GOLD,BACKTEST,TRACK current;
     class FIT,REG,FUTURE,PREDICT,PREDICTIONS,CONSUMERS,DRIFT,PERFORMANCE,ALERT,RETRAIN planned;
 ~~~
@@ -86,7 +86,7 @@ flowchart TB
         APPROVE --> PROD[Deploy production<br/>and create version tag]
     end
     DEVELOP --> PR
-    classDef default fill:#eff6ff,stroke:#2563eb,color:#1e3a8a,stroke-width:2px,stroke-dasharray:6 4;
+    classDef default stroke:#2563eb,stroke-width:2px,stroke-dasharray:6 4;
 ~~~
 
 Dev and QA jobs can read their own data or selected production data; they always

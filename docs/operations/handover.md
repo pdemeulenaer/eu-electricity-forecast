@@ -22,11 +22,11 @@ Check the repository and workspace before assuming a status is still current.
   also passed. The GitHub Actions integration path remains unverified.
 - The user added a required reviewer to GitHub's QA environment. Production
   approval and branch protection were previously verified. The QA and prod
-  GitHub-to-Databricks federation policies remain to be configured and tested.
+  GitHub environment OAuth secrets were added by the user; GitHub Actions
+  authentication remains to be tested.
 - The local branch is `feature/install-qa-prod-deployment`; the two previously
-  outstanding documentation-publishing commits have been pulled. The latest
-  integration tests, CI changes and documentation edits are uncommitted.
-  Check `git status` before committing or synchronizing.
+  outstanding documentation-publishing commits have been pulled. Check
+  `git status` before committing or synchronizing.
 
 ## Remaining steps
 
@@ -36,12 +36,11 @@ Check the repository and workspace before assuming a status is still current.
    `feature/install-qa-prod-deployment`, push the branch and open a PR to
    `develop`. The docs workflow currently publishes from the feature branch,
    `develop` and `main`; the feature branch is temporary.
-2. **Configure GitHub Actions authentication.** Use Databricks workload identity
-   federation: GitHub's `qa` environment assumes the QA service principal using
-   short-lived OIDC tokens. Create and test that policy first. Configure the
-   separate prod policy before the production release. The GitHub environment
-   variables already contain the host and client IDs; no OAuth secret is needed
-   in GitHub. See the [release setup](../environment-release-plan.md#enable-the-release-workflows).
+2. **Test GitHub Actions authentication.** QA and prod use separate service
+   principal OAuth secrets in GitHub environment secrets. The workflows use
+   OAuth M2M because Free Edition does not expose account-level federation.
+   Validate the QA connection in the feature PR; production remains untested.
+   See the [release setup](../environment-release-plan.md#enable-the-release-workflows).
 3. **Verify and merge into `develop`.** Approve the QA environment and confirm
    the PR's CI and `qa-integration` checks pass on GitHub. After the integration
    check is working, make it required under branch protection. Dev deployment

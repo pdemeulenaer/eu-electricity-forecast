@@ -143,8 +143,8 @@ run IDs so the reviewed evidence is reproducible. Protect release credentials;
 do not expose them to untrusted fork pull requests.
 
 Use separate deployment identities and GitHub environments with appropriate
-approval rules. Prefer short-lived workload identity federation over stored
-long-lived tokens. Check GitHub plan and repository support for required reviews
+approval rules. GitHub stores each service principal OAuth secret in its own
+protected environment. Check GitHub plan and repository support for required reviews
 and protection rules. [GitHub deployment environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 
 ### Enable the release workflows
@@ -156,12 +156,12 @@ The workflows are in `.github/workflows/qa-release.yml` and
    the QA check. Protect the release workflows from unreviewed changes.
 2. GitHub environments `qa` and `prod` and their workspace variables already
    exist. The user added a required reviewer to QA. The production environment
-   requires approval by `pdemeulenaer` and only accepts `main`. Configure
-   Databricks workload identity federation for each environment; the policies
-   have not been created or tested yet. Configure QA first for the feature PR,
-   and prod before the release PR. GitHub obtains short-lived OIDC credentials;
-   no service principal OAuth secret is needed in GitHub.
-   [Databricks GitHub OIDC setup](https://docs.databricks.com/aws/en/dev-tools/auth/provider-github)
+   requires approval by `pdemeulenaer` and only accepts `main`.
+   Each environment has its own `DATABRICKS_CLIENT_SECRET` GitHub secret. The
+   workflows use OAuth machine-to-machine authentication with the environment's
+   host and client ID. Databricks Free Edition does not expose the account-level
+   federation setup. The GitHub Actions authentication path remains untested.
+   [Databricks OAuth M2M](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m)
 3. The prod principal has read-only access to QA `ml_models` and the existing QA
    experiment. Both were verified using the prod identity.
 4. Open a release PR from `develop` to `main`. QA builds one wheel, runs tests,
@@ -175,12 +175,8 @@ The workflows are in `.github/workflows/qa-release.yml` and
    that same commit. A retry of an already promoted release is safe.
 
 The QA artifact and experiment permissions must remain available until release.
-GitHub reports the repository's OIDC subject prefix as
-`repo:pdemeulenaer@31767740/eu-electricity-forecast@1426718305`; append
-`:environment:qa` or `:environment:prod` to the corresponding federation policy.
-Use the Databricks account ID as the audience. Branch protections and production approval are configured. Before enabling
-QA federation on this public repository, ensure untrusted pull requests cannot
-use the QA environment and its access to production data.
+Protect environment secrets from untrusted pull requests. QA can read production
+data, so approve only trusted code and protect workflow changes.
 Model alias updates have no atomic compare-and-set: serialize releases and restrict
 other identities from changing `@prod` during promotion. If tagging fails after
 promotion, rerun the production release for the same merged PR; inspect any
@@ -210,9 +206,9 @@ Feature PRs from this repository need approval for the QA environment before the
 integration job can run. Both integration checks passed when run manually as the
 QA service principal on 16 December 2026; the GitHub Actions path is unverified. Fork PRs skip the credentialed integration job; do not
 mark that skipped result as verified. Release PRs run the test in their QA job.
-Both require GitHub-to-Databricks federation, which remains to be configured.
+Both use the environment OAuth secret; GitHub authentication remains untested.
 Make the `qa-integration` check required for same-repository feature PRs after
-federation is working, and choose a separate safe policy for fork contributions.
+authentication is working, and choose a separate safe policy for fork contributions.
 Run Databricks integration tests in an isolated QA namespace with a service identity, bounded
 compute and test data. Make the required checks explicit; where credentials or
 compute are unavailable, report the check as blocked rather than passing it.

@@ -28,6 +28,18 @@ Check the repository and workspace before assuming a status is still current.
   outstanding documentation-publishing commits have been pulled. Check
   `git status` before committing or synchronizing.
 
+## Release PR troubleshooting
+
+The first `develop` → `main` QA run passed bundle validation but failed the plan
+format check. CI now pins Databricks CLI 1.22.1, which produced a compatible
+read-only QA plan locally; rerun QA after the fix reaches `develop`. No model was
+trained by the failed run. The schema retention messages are warnings.
+
+GitHub Pages rejected deployment from `develop` because of the `github-pages`
+environment's branch rules. In GitHub **Settings → Environments → github-pages**,
+allow `develop` and `main` under deployment branches, then rerun the failed Pages
+job. Both branches publish the same site; the last successful deployment wins.
+
 ## Remaining steps
 
 ### First production release

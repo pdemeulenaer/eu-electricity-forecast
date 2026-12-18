@@ -161,7 +161,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("input-catalog", "output-catalog", "production-catalog", "series-by-zone", "experiment-path"):
         parser.add_argument(f"--{arg}", required=True)
+    parser.add_argument("--release-id", default="")
+    parser.add_argument("--release-commit", default="")
+    parser.add_argument("--wheel-sha256", default="")
     args = parser.parse_args()
+    if any((args.release_id, args.release_commit, args.wheel_sha256)):
+        import re
+        if (not args.release_id.isdigit() or not re.fullmatch(r"[0-9a-f]{40}", args.release_commit)
+                or not re.fullmatch(r"[0-9a-f]{64}", args.wheel_sha256)):
+            raise ValueError("Release requires a run ID, full commit and wheel SHA-256")
     validate_source_catalog(environment="qa", output_catalog=args.output_catalog, input_catalog=args.input_catalog,
                             production_catalog=args.production_catalog)
     if args.output_catalog == args.input_catalog == args.production_catalog:
@@ -194,7 +202,8 @@ def main():
     if version is not None:
         verify_champion_cutoff(client, prod_model, version, cutoff)
     with mlflow.start_run(run_name="qa-day-ahead-candidate") as run:
-        _log_code_provenance(mlflow, os.environ.get("GIT_COMMIT"))
+        _log_code_provenance(mlflow, args.release_commit or os.environ.get("GIT_COMMIT"))
+        mlflow.set_tags({"release_id": args.release_id or "manual", "release_wheel_sha256": args.wheel_sha256 or "unknown"})
         mlflow.log_params({"source_table": table, "holdout_start": start.isoformat(), "holdout_end": end.isoformat(),
                            "training_cutoff": cutoff.isoformat(), "train_rows": len(train),
                            "minimum_coverage": coverage_min,
@@ -219,7 +228,9 @@ def main():
         result = evaluate_acceptance(scored, minimum_coverage=coverage_min,
                                      champion_exists=version is not None)
         result.update(run_id=run.info.run_id, qa_model=qa_model, qa_version=registered.version,
-                      champion_model=prod_model, champion_version=version,
+                      champion_model=prod_model, champion_version=version, holdout_start=start.isoformat(),
+                      holdout_end=end.isoformat(), release_id=args.release_id or "manual",
+                      commit=args.release_commit or "unknown", wheel_sha256=args.wheel_sha256 or "unknown",
                       missing_intervals_utc=missing_intervals(scored, version is not None))
         mlflow.log_dict(result, "acceptance_report.json")
         mlflow.log_metrics({"acceptance_common_rows": result["common_rows"],
@@ -239,8 +250,10 @@ def main():
         for key, value in {"source_run_id": run.info.run_id,
                            "training_cutoff_utc": cutoff.isoformat(), "holdout_start": start.isoformat(), "holdout_end": end.isoformat(),
                            "code_package_version": package_version("eu-electricity-forecast"),
-                           "code_git_commit": os.environ.get("GIT_COMMIT", "unknown"),
-                           "code_wheel_sha256": os.environ.get("WHEEL_SHA256", "unknown"),
+                           "code_git_commit": args.release_commit or os.environ.get("GIT_COMMIT", "unknown"),
+                           "code_wheel_sha256": args.wheel_sha256 or os.environ.get("WHEEL_SHA256", "unknown"),
+                           "release_id": args.release_id or "manual",
+                           "evaluated_champion_version": version or "none",
                            "features_delta_version": versions[f"{args.input_catalog}.gold.day_ahead_features"],
                            "labels_delta_version": versions[f"{args.input_catalog}.gold.day_ahead_price_labels"],
                            "feature_set_version": feature_versions[0]}.items():

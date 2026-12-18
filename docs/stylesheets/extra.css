@@ -1,0 +1,13 @@
+/* Keep the MLOps nodes green while letting Material adapt text and edges
+   automatically to the selected light or dark color scheme. */
+[data-md-color-scheme="default"]
+  .md-content__inner:has(> h1#end-to-end-mlops)
+  .mermaid {
+  --md-mermaid-node-bg-color: #dcfce7;
+}
+
+[data-md-color-scheme="slate"]
+  .md-content__inner:has(> h1#end-to-end-mlops)
+  .mermaid {
+  --md-mermaid-node-bg-color: #263b32;
+}

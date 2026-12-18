@@ -2,11 +2,11 @@
 
 This plan covers catalog isolation, code delivery, and model registration. All
 items below are **planned** unless marked otherwise. Dev deployments remain manual;
-QA and production deliveries are planned to be automated.
+QA and production deliveries are being automated.
 
 Dev, QA and prod catalogs and jobs are deployed. QA has read production Gold
-data and registered a candidate. GitHub release automation and production
-promotion remain planned; full environment isolation checks are pending.
+data and registered a candidate. GitHub release automation and promotion are implemented locally, pending the
+configuration and end-to-end checks below. Full environment isolation checks are pending.
 
 ## 1. Environments and data access
 
@@ -107,14 +107,15 @@ flowchart TB
         direction LR
         PR["PR: develop → main"] --> QA["CI + deploy and test in QA"]
         QA --> REVIEW["Stakeholder review"]
-        REVIEW -->|approve and merge| MAIN["main · long-lived"]
-        MAIN --> PROD["Deploy prod + version tag"]
+        REVIEW -->|merge| MAIN["main · long-lived"]
+        MAIN --> APPROVAL["Production environment approval"]
+        APPROVAL --> PROD["Deploy prod + version tag"]
     end
     DEVELOP2 --> PR
 ~~~
 
-Developers can deploy to dev manually. QA and prod delivery in this diagram is
-planned; current GitHub Actions provide CI checks only.
+Developers deploy dev manually. The QA and production workflows are implemented
+locally; they require GitHub and Databricks setup before they can run.
 
 1. Create `develop` from the agreed `main` commit and protect both branches.
    Feature branches merge into `develop` through reviewed pull requests with
@@ -123,10 +124,10 @@ planned; current GitHub Actions provide CI checks only.
    QA, and runs the QA data and training jobs. Train and register a candidate
    model in QA, evaluate it, and publish its version, job links, and metrics to
    the PR. QA runs must not start prod schedules or change the prod alias.
-3. Automated QA checks finish; stakeholder review remains pending until a person
-   accepts the results. Use PR review and required checks as the merge gate;
-   the workflow does not need to stay running while someone reviews.
-4. After approval and merge, deploy the verified release to prod, copy the exact
+3. Review the QA results and merge the PR. GitHub does not allow authors to
+   approve their own PRs.
+4. After merge, the production environment waits for your approval. Then deploy
+   the verified release to prod, copy the exact
    approved QA model into the prod registry, and assign its `@prod` alias. Create
    a `v<version>` tag from `pyproject.toml` on the released `main` commit. Reject
    an already-used version or tag. Define deployment failure and retry behavior
@@ -142,23 +143,73 @@ run IDs so the reviewed evidence is reproducible. Protect release credentials;
 do not expose them to untrusted fork pull requests.
 
 Use separate deployment identities and GitHub environments with appropriate
-approval rules. Prefer short-lived workload identity federation over stored
-long-lived tokens. Check GitHub plan and repository support for required reviews
+approval rules. GitHub stores each service principal OAuth secret in its own
+protected environment. Check GitHub plan and repository support for required reviews
 and protection rules. [GitHub deployment environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+
+### Enable the release workflows
+
+The workflows are in `.github/workflows/qa-release.yml` and
+`.github/workflows/production-release.yml`. They are not verified end to end.
+
+1. `develop` and `main` now require pull requests and CI; `main` also requires
+   the QA check. Protect the release workflows from unreviewed changes.
+2. GitHub environments `qa` and `prod` and their workspace variables already
+   exist. The user added a required reviewer to QA. The production environment
+   requires approval by `pdemeulenaer` and only accepts `main`.
+   Each environment has its own `DATABRICKS_CLIENT_SECRET` GitHub secret. The
+   workflows use OAuth machine-to-machine authentication with the environment's
+   host and client ID. Databricks Free Edition does not expose the account-level
+   federation setup. The GitHub Actions authentication path remains untested.
+   [Databricks OAuth M2M](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m)
+3. The prod principal has read-only access to QA `ml_models` and the existing QA
+   experiment. Both were verified using the prod identity.
+4. Open a release PR from `develop` to `main`. QA builds one wheel, runs tests,
+   deploys it, evaluates a candidate and posts results on the PR. A passing run
+   retains the wheel and evidence for 90 days. The production workflow checks
+   the matching Git tree, QA run, wheel checksum, model version and
+   current Champion before it deploys. A changed Champion requires a new QA run.
+5. After merge and production environment approval, the workflow copies and loads
+   the exact reviewed candidate before assigning `@prod`; it tags the merged
+   commit with `v<version>` from `pyproject.toml`. Existing tags must point to
+   that same commit. A retry of an already promoted release is safe.
+
+The QA artifact and experiment permissions must remain available until release.
+Protect environment secrets from untrusted pull requests. QA can read production
+data, so approve only trusted code and protect workflow changes.
+Model alias updates have no atomic compare-and-set: serialize releases and restrict
+other identities from changing `@prod` during promotion. If tagging fails after
+promotion, rerun the production release for the same merged PR; inspect any
+partially created model version before retrying. Manual QA version 8 lacks the
+required release provenance, so a release PR must produce a new candidate.
 
 ### CI and QA checks
 
 | Check | Runs | Examples |
 | --- | --- | --- |
-| Lint and formatting | Every PR | Ruff; fail on violations |
-| Security | Every PR | Dependency and secret scanning; code scanning where configured |
+| Lint | Every PR | Ruff checks selected Python errors |
+| Security | Every PR | CodeQL; dependency and secret scanning still need review |
 | Unit tests | Every PR | Parsing, revision handling, features, lag cutoffs, splits, metrics, DST |
-| Build and configuration | Every PR | Build wheel; strict docs build; validate dev, QA, and prod bundle targets |
-| Integration | Every PR | Small controlled data through landing → Bronze → Silver → Gold, idempotency, and permissions; no production writes |
+| Build | Every PR | Build wheel and strict docs build; QA/prod bundle validation runs in release workflows |
+| QA integration | Same-repository PR to `develop`; release PR to `main` | Synthetic landing → Bronze → Silver → Gold, revisions, quarantine, replay and QA effective production grants |
 | QA deployment and jobs | Release PR | Run bounded pipeline and training tests, verify four zones, logs, output locations, and acceptance metrics |
 
-Use deterministic fixtures for regular integration checks. Run Databricks
-integration tests in an isolated QA namespace with a service identity, bounded
+The integration test creates a uniquely named schema and volume in QA, uploads a
+small synthetic fixture and deletes the schema afterward. It checks Bronze replay,
+Silver revisions and quarantine, and Gold labels and weekly lags. It inspects
+QA effective grants without writing to prod. An interrupted run may require manual
+cleanup of a `ci_*` QA schema. The permission check does not establish access from
+workspace administrator roles or every possible group membership; review those
+separately.
+
+Feature PRs from this repository need approval for the QA environment before the
+integration job can run. Both integration checks passed when run manually as the
+QA service principal on 16 December 2026; the GitHub Actions path is unverified. Fork PRs skip the credentialed integration job; do not
+mark that skipped result as verified. Release PRs run the test in their QA job.
+Both use the environment OAuth secret; GitHub authentication remains untested.
+Make the `qa-integration` check required for same-repository feature PRs after
+authentication is working, and choose a separate safe policy for fork contributions.
+Run Databricks integration tests in an isolated QA namespace with a service identity, bounded
 compute and test data. Make the required checks explicit; where credentials or
 compute are unavailable, report the check as blocked rather than passing it.
 Set retention and cleanup rules for test data.
@@ -201,7 +252,7 @@ Use these Unity Catalog model objects:
 | Prod | `eu_electricity_forecast_prod.ml_models.day_ahead_price_model` |
 
 For example, QA may register version 7. That version is a candidate; it does
-not have the production `@prod` alias. On approval and merge, copy that exact
+not have the production `@prod` alias. After merge and production environment approval, copy that exact
 artifact to the prod model object. The copy receives its own version number,
 which may differ from 7. After deployment and checks succeed, assign `@prod`
 to the copied version; it is then the Champion used by production inference.
@@ -236,8 +287,8 @@ The agreed MAE margins are:
 - Require at least 90% comparable quarter-hours in every zone. Inspect missing
   intervals and performance for the week as well.
 
-The QA candidate job and registration have been verified; automatic promotion
-is still planned. It returns `pass`, `fail`, or `blocked`.
+The QA candidate job and registration have been verified. The automated
+promotion workflow is implemented locally but not verified end to end. It returns `pass`, `fail`, or `blocked`.
 Coverage below 90% in any zone blocks a decision. All comparisons use the same rows with a label, candidate prediction,
 weekly lag and, when applicable, Champion prediction. Report missing rows
 separately. Historical lags retain the documented correction assumption.
@@ -259,10 +310,11 @@ The job does not establish that the selected week was never inspected or used
 for tuning. The historical lag correction assumption still applies. It fails if
 the acceptance gate returns `fail` or `blocked`; promotion remains separate.
 
-A QA run on 20 November 2026 successfully read prod Gold data, registered
-QA model version 2, and passed the gate against the weekly baseline. No prod
-Champion existed, so comparing against a Champion remains untested. Model promotion and GitHub release automation remain
-planned.
+A manual QA run on 16 December 2026 registered version 8 and passed against the
+weekly baseline for 9–15 December, with at least 98% coverage per zone. No prod
+Champion existed, so comparing against a Champion remains untested. Version 8
+has no release commit or wheel checksum; the release PR must create a new
+candidate. Model promotion and GitHub release automation remain to be verified.
 
 ### Code version and model lineage
 
@@ -292,8 +344,8 @@ lineage tags on the **production model version**, including the QA model name an
 version, original run ID, code version, commit, and artifact checksum. Do not
 assume tags are automatically copied. Record the production version and approval
 as well. This makes both model versions traceable to the same training run and
-code even when their registry version numbers differ. Training now logs package version and available build identifiers locally; the
-CI-to-job metadata handoff and registered-model tags remain planned. Existing
+code even when their registry version numbers differ. The QA job accepts CI build identifiers and logs them on the run and model
+version; the GitHub handoff has not yet been verified end to end. Earlier manual
 runs do not contain the full set.
 
 ## Implementation order

@@ -13,7 +13,7 @@ targets:
                 base_parameters:
                   catalog: ${var.project_catalog}
                   writer: ${var.qa_principal}
-                  readers_json: '["${var.dev_user}"]'
+                  readers_json: '["${var.dev_user}", "${var.prod_principal}"]'
   prod:
     resources:
       jobs:

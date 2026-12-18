@@ -22,7 +22,7 @@ jobs:
       - name: Lint Python for errors
         run: uv run ruff check --select E9,F63,F7,F82 src/eu_electricity_forecast tests
       - name: Unit tests
-        run: uv run pytest -q tests/test_training.py tests/test_acceptance.py tests/test_qa_candidate.py tests/test_entsoe_client.py tests/test_entsoe_ingestion_unit.py tests/test_silver.py tests/test_provenance.py tests/test_catalog_policy.py tests/test_provision_catalog.py
+        run: uv run pytest -q tests/test_training.py tests/test_acceptance.py tests/test_qa_candidate.py tests/test_release.py tests/test_release_artifacts.py tests/test_entsoe_client.py tests/test_entsoe_ingestion_unit.py tests/test_silver.py tests/test_provenance.py tests/test_catalog_policy.py tests/test_provision_catalog.py
       - name: Build documentation
         run: make docs-build
       - name: Build wheel
@@ -32,6 +32,29 @@ jobs:
           name: python-wheel-${{ github.sha }}
           path: dist/*.whl
           if-no-files-found: error
+
+  qa-integration:
+    # Forks do not get QA credentials. Never test untrusted fork code with prod access.
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      DATABRICKS_AUTH_TYPE: oauth-m2m
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      DATABRICKS_SERVERLESS_COMPUTE_ID: auto
+      RUN_QA_INTEGRATION: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+      - name: Test isolation and data pipeline in QA
+        run: uv run pytest -q tests/integration/test_pipeline.py
 
   code-scanning:
     runs-on: ubuntu-latest

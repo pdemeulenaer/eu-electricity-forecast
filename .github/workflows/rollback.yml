@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - uses: databricks/setup-cli@main
+      - uses: databricks/setup-cli@v1.22.1
       - name: Validate and restore model
         run: |
           uv sync --locked --group dev
